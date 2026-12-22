@@ -1,40 +1,53 @@
-import org.jetbrains.kotlin.config.KotlinCompilerVersion
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     id("com.android.library")
-    kotlin("android")
     `maven-publish`
     signing
 }
 
 val commonCompileSdkVersion: Int by project
 val commonMinSdkVersion: Int by project
-val commonTargetSdkVersion: Int by project
 
 android {
     namespace = "com.ageet.filelogprovider"
-    compileSdk = commonTargetSdkVersion
+    compileSdk = commonCompileSdkVersion
 
     defaultConfig {
         minSdk = commonMinSdkVersion
-        targetSdk = commonTargetSdkVersion
 
         consumerProguardFiles("consumer-rules.pro")
+        aarMetadata {
+            // AGP 9 uses compileSdk by default, which forces apps to use the same or a higher compileSdk
+            minCompileSdk = 1
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
     }
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     buildFeatures {
         buildConfig = false
         resValues = false
     }
+    publishing {
+        singleVariant("release")
+    }
 }
 
-dependencies {
-    implementation(kotlin("stdlib", KotlinCompilerVersion.VERSION))
+kotlin {
+    // Keeps the library usable from apps that are compiled with Kotlin 2.0
+    coreLibrariesVersion = "2.0.21"
+    compilerOptions {
+        languageVersion.set(KotlinVersion.KOTLIN_2_0)
+        apiVersion.set(KotlinVersion.KOTLIN_2_0)
+    }
 }
 
 afterEvaluate {

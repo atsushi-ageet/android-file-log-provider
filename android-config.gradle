@@ -1,5 +1,4 @@
 ext {
-    commonCompileSdkVersion = 32
+    commonCompileSdkVersion = 37
     commonMinSdkVersion = 16
-    commonTargetSdkVersion = 32
 }

@@ -29,7 +29,7 @@ abstract class LogStrategy(val formatter: LogFormatter) {
         private val logFile: File by lazy { getIndexedLogFile(0) }
         private val logFileNameList: List<String> get() = logFileDir.list { _, fileName ->
             fileName.matches("$logFileBaseName(_\\d+)?\\.$logFileExt".toRegex())
-        }.toList()
+        }?.toList().orEmpty()
         override val logFileList: List<File> get() = logFileNameList.map { File(logFileDir, it) }
 
         override fun printLog(header: String, formattedLog: String) {
