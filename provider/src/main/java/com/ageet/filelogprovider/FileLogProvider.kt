@@ -61,7 +61,7 @@ class FileLogProvider : ContentProvider() {
     }
 
     private fun getMetaDataRotation() = Rotation(
-            maxLogFileSize = metaData[MetaData.MAX_LOG_FILE_SIZE_IN_MB]?.let { it as? Float }?.let { it * 1024 * 1024 }?.toLong() ?: LogStrategy.RollingFile.DEFAULT_MAX_LOG_FILE_SIZE,
+            maxLogFileSize = (metaData[MetaData.MAX_LOG_FILE_SIZE_IN_MB] as? Number)?.let { it.toFloat() * 1024 * 1024 }?.toLong() ?: LogStrategy.RollingFile.DEFAULT_MAX_LOG_FILE_SIZE,
             maxLogFileBackup = metaData.getInt(MetaData.MAX_LOG_FILE_BACKUP, LogStrategy.RollingFile.DEFAULT_MAX_LOG_FILE_BACKUP)
     )
 
