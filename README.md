@@ -2,6 +2,36 @@
 
 # FileLogProvider
 
+## Choosing the logger process
+
+The provider writes the log files. By default, it runs in the dedicated process `:log`.
+
+### Dedicated process
+
+Use the default for apps that have more than one process. Android also calls `Application.onCreate()` in the logger process. Skip the initialization of the app there:
+
+```kotlin
+override fun onCreate() {
+    super.onCreate()
+    FileLogProvider.initialize(this)
+    if (FileLogProvider.isLoggerProcess(this)) return
+    // Initialize the app here
+}
+```
+
+### Same process as the app
+
+Use this for apps that have only one process. The app starts faster, because Android does not start a second process. Remove the `android:process` attribute in the manifest of the app:
+
+```xml
+<provider
+    android:name="com.ageet.filelogprovider.FileLogProvider"
+    android:authorities="${applicationId}.provider.file_log"
+    tools:remove="android:process" />
+```
+
+Do not skip the initialization with `isLoggerProcess()` in this case. It returns `true` in the main process, because the main process is the logger process.
+
 ## Log directory
 
 The log files are in the `log` directory in `Context.getFilesDir()`. Set the `logFileDir` meta-data of the provider to change the directory:
