@@ -51,6 +51,7 @@ abstract class LogStrategy(val formatter: LogFormatter) {
         }
 
         private fun printLogWithResult(file: File, header: String, formattedLog: String): Boolean = try {
+            logFileDir.mkdirs()
             PrintWriter(BufferedWriter(OutputStreamWriter(FileOutputStream(file, true), CHARSET))).use { printWriter ->
                 if (file.length() == 0L) {
                     printWriter.println(header)
