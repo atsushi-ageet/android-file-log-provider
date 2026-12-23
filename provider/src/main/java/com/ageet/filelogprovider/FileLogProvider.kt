@@ -10,6 +10,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.*
 import android.util.Log
+import com.ageet.filelogprovider.LogStrategy.RollingFile.Rotation
 import java.io.File
 import java.util.*
 import java.util.concurrent.ExecutorService
@@ -25,7 +26,7 @@ class FileLogProvider : ContentProvider() {
     }
 
     private val sharedPreferences: SharedPreferences get() = currentContext.getSharedPreferences("FileLogProvider", Context.MODE_PRIVATE)
-    private lateinit var logStrategy: LogStrategy
+    private lateinit var logStrategy: LogStrategy.RollingFile
     private var status: Status = Status.DISABLE
     private val providerInfo: ProviderInfo by lazy { getProviderInfo(context!!) }
     private val metaData: Bundle by lazy { providerInfo.metaData ?: Bundle.EMPTY }
@@ -58,12 +59,39 @@ class FileLogProvider : ContentProvider() {
         } else context!!
     }
 
+    private fun getMetaDataRotation() = Rotation(
+            maxLogFileSize = metaData[MetaData.MAX_LOG_FILE_SIZE_IN_MB]?.let { it as? Float }?.let { it * 1024 * 1024 }?.toLong() ?: LogStrategy.RollingFile.DEFAULT_MAX_LOG_FILE_SIZE,
+            maxLogFileBackup = metaData.getInt(MetaData.MAX_LOG_FILE_BACKUP, LogStrategy.RollingFile.DEFAULT_MAX_LOG_FILE_BACKUP)
+    )
+
+    private fun getSavedRotation(): Rotation? = sharedPreferences.run {
+        if (contains(Column.MAX_LOG_FILE_SIZE) && contains(Column.MAX_LOG_FILE_BACKUP)) {
+            Rotation(getLong(Column.MAX_LOG_FILE_SIZE, 0), getInt(Column.MAX_LOG_FILE_BACKUP, 0))
+        } else null
+    }
+
+    @SuppressLint("ApplySharedPref")
+    private fun updateRotation(rotation: Rotation?) {
+        sharedPreferences.edit().apply {
+            if (rotation != null) {
+                putLong(Column.MAX_LOG_FILE_SIZE, rotation.maxLogFileSize)
+                putInt(Column.MAX_LOG_FILE_BACKUP, rotation.maxLogFileBackup)
+            } else {
+                remove(Column.MAX_LOG_FILE_SIZE)
+                remove(Column.MAX_LOG_FILE_BACKUP)
+            }
+        }.commit()
+        val newRotation = rotation ?: getMetaDataRotation()
+        Log.i(LOG_TAG, "Update rotation to $newRotation")
+        logStrategy.setRotation(newRotation)
+    }
+
     override fun onCreate(): Boolean {
         val context = currentContext
         val metaData = metaData
         val initialStatus = metaData.getString(MetaData.INITIAL_STATUS, Status.DISABLE.name)
-        val maxLogFileSize = metaData[MetaData.MAX_LOG_FILE_SIZE_IN_MB]?.let { it as? Float }?.let { it * 1024 * 1024 }?.toLong() ?: LogStrategy.RollingFile.DEFAULT_MAX_LOG_FILE_SIZE
-        val maxLogFileBackup = metaData.getInt(MetaData.MAX_LOG_FILE_BACKUP, LogStrategy.RollingFile.DEFAULT_MAX_LOG_FILE_BACKUP)
+        val savedRotation = getSavedRotation()
+        val (maxLogFileSize, maxLogFileBackup) = savedRotation ?: getMetaDataRotation()
         val logFileDir = getLogFileDirPath(context, metaData.getString(MetaData.LOG_FILE_DIR, ""))
         val logFileBaseName = metaData.getString(MetaData.LOG_FILE_BASE_NAME, LogStrategy.RollingFile.DEFAULT_LOG_FILE_BASE_NAME)
         val logFileExt = metaData.getString(MetaData.LOG_FILE_EXT, LogStrategy.RollingFile.DEFAULT_LOG_FILE_EXT)
@@ -79,6 +107,8 @@ class FileLogProvider : ContentProvider() {
                 logFileDir = logFileDir,
                 logFileBaseName = logFileBaseName,
                 logFileExt = logFileExt)
+        // Deletes the backup files that remain if the process died between saving and applying the rotation
+        savedRotation?.let { logStrategy.setRotation(it) }
         installCrashHandlerForLoggerProcess(context)
         Log.i(LOG_TAG,  "Initialize file log provider("
                     + "processName = ${getProviderInfo(context).processName}, "
@@ -153,6 +183,12 @@ class FileLogProvider : ContentProvider() {
                     context.contentResolver.notifyChange(Path.STATUS.getContentUri(context), null)
                 }
             }
+            Path.ROTATION.code -> {
+                val maxLogFileSize = values.getAsLong(Column.MAX_LOG_FILE_SIZE)
+                val maxLogFileBackup = values.getAsInteger(Column.MAX_LOG_FILE_BACKUP)
+                val rotation = if (maxLogFileSize != null && maxLogFileBackup != null) Rotation(maxLogFileSize, maxLogFileBackup) else null
+                executor.execute { updateRotation(rotation) }
+            }
         }
         return 1
     }
@@ -182,13 +218,15 @@ class FileLogProvider : ContentProvider() {
     private val matcher: UriMatcher by lazy { UriMatcher(UriMatcher.NO_MATCH).apply {
         addURI(Path.STATUS)
         addURI(Path.FILES)
+        addURI(Path.ROTATION)
     }}
 
     private fun UriMatcher.addURI(paths: Path) = addURI(getAuthority(currentContext), paths.path, paths.code)
 
     private enum class Path(val path: String, val code: Int) {
         STATUS("status", 1),
-        FILES("files", 2);
+        FILES("files", 2),
+        ROTATION("rotation", 3);
         fun getContentUri(context: Context) = getContentUri(context, path)
     }
 
@@ -201,6 +239,8 @@ class FileLogProvider : ContentProvider() {
         const val MESSAGE: String = "message"
         const val STATUS: String = "status"
         const val FILE: String = "file"
+        const val MAX_LOG_FILE_SIZE: String = "maxLogFileSize"
+        const val MAX_LOG_FILE_BACKUP: String = "maxLogFileBackup"
     }
 
     private object MetaData {
@@ -396,6 +436,37 @@ class FileLogProvider : ContentProvider() {
 
         @JvmStatic
         fun isDisabled(context: Context): Boolean = getStatus(context) == Status.DISABLE
+
+        /**
+         * Changes the log rotation at runtime.
+         *
+         * The values are saved and take precedence over the meta-data in the manifest until [resetRotation] is called.
+         * The change is applied asynchronously in the logger process. Backup files that exceed [maxLogFileBackup] are
+         * deleted at that time. If the current log file is larger than [maxLogFileSize], it is rotated at the next write.
+         *
+         * @param maxLogFileSize the size in bytes above which the current log file is rotated. Must be greater than 0.
+         * @param maxLogFileBackup the number of backup files, **excluding** the current log file. The total number of files
+         * is `maxLogFileBackup + 1`. 0 keeps the current log file without any backup file. Must not be negative.
+         * @throws IllegalArgumentException if a value is out of range. Nothing is changed in this case.
+         */
+        @JvmStatic
+        fun setRotation(context: Context, maxLogFileSize: Long, maxLogFileBackup: Int) {
+            require(maxLogFileSize > 0) { "maxLogFileSize must be greater than 0: $maxLogFileSize" }
+            require(maxLogFileBackup >= 0) { "maxLogFileBackup must not be negative: $maxLogFileBackup" }
+            val values = ContentValues()
+            values.put(Column.MAX_LOG_FILE_SIZE, maxLogFileSize)
+            values.put(Column.MAX_LOG_FILE_BACKUP, maxLogFileBackup)
+            context.contentResolver.update(Path.ROTATION.getContentUri(context), values, null, null)
+        }
+
+        /**
+         * Discards the values saved by [setRotation] and restores the rotation defined by the meta-data in the manifest,
+         * or the default values if the meta-data is not defined. The change is applied in the same way as [setRotation].
+         */
+        @JvmStatic
+        fun resetRotation(context: Context) {
+            context.contentResolver.update(Path.ROTATION.getContentUri(context), ContentValues(), null, null)
+        }
 
         private fun loadStatus(context: Context): Status {
             return context.contentResolver.query(Path.STATUS.getContentUri(context), null, null, null, null)?.use { cursor ->

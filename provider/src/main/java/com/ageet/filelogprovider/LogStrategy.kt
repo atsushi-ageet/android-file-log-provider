@@ -20,17 +20,28 @@ abstract class LogStrategy(val formatter: LogFormatter) {
 
     class RollingFile(context: Context,
                       formatter: LogFormatter,
-                      internal val maxLogFileSize: Long = DEFAULT_MAX_LOG_FILE_SIZE,
-                      internal val maxLogFileBackup: Int = DEFAULT_MAX_LOG_FILE_BACKUP,
+                      maxLogFileSize: Long = DEFAULT_MAX_LOG_FILE_SIZE,
+                      maxLogFileBackup: Int = DEFAULT_MAX_LOG_FILE_BACKUP,
                       internal val logFileDir: File = getDefaultLogDir(context)!!,
                       internal val logFileBaseName: String = DEFAULT_LOG_FILE_BASE_NAME,
                       internal val logFileExt: String = DEFAULT_LOG_FILE_EXT) : LogStrategy(formatter) {
+
+        internal var maxLogFileSize: Long = maxLogFileSize
+            private set
+        internal var maxLogFileBackup: Int = maxLogFileBackup
+            private set
 
         private val logFile: File by lazy { getIndexedLogFile(0) }
         private val logFileNameList: List<String> get() = logFileDir.list { _, fileName ->
             fileName.matches("$logFileBaseName(_\\d+)?\\.$logFileExt".toRegex())
         }?.toList().orEmpty()
         override val logFileList: List<File> get() = logFileNameList.map { File(logFileDir, it) }
+
+        internal fun setRotation(rotation: Rotation) {
+            maxLogFileSize = rotation.maxLogFileSize
+            maxLogFileBackup = rotation.maxLogFileBackup
+            deleteUnnecessaryFiles()
+        }
 
         override fun printLog(header: String, formattedLog: String) {
             rotateIfNeeded()
@@ -122,6 +133,8 @@ abstract class LogStrategy(val formatter: LogFormatter) {
         } else {
             File(logFileDir, "$logFileBaseName.$logFileExt")
         }
+
+        internal data class Rotation(val maxLogFileSize: Long, val maxLogFileBackup: Int)
 
         companion object {
             private const val LOG_TAG = "RollingFile"

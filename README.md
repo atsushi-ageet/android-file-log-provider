@@ -3,6 +3,18 @@
 # FileLogProvider
 
 
+## Changing the log rotation at runtime
+
+```kotlin
+// 10 MB per file, 4 backup files (5 files in total, including the current log file)
+FileLogProvider.setRotation(context, 10L * 1024 * 1024, 4)
+
+// Restores the values of the manifest meta-data
+FileLogProvider.resetRotation(context)
+```
+
+The values are saved and take precedence over the `maxLogFileSizeInMb` and `maxLogFileBackup` meta-data.
+
 ## Publishing to Maven Central
 
 1. Update `version` in `gradle.properties` and merge the change into `master`.
