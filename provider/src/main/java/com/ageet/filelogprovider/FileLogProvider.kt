@@ -14,7 +14,8 @@ import com.ageet.filelogprovider.LogStrategy.RollingFile.Rotation
 import java.io.File
 import java.util.*
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 @SuppressLint("LogNotTimber")
@@ -130,8 +131,9 @@ class FileLogProvider : ContentProvider() {
         if (!isInstalledCrashHandler) {
             Thread.setDefaultUncaughtExceptionHandler(object : CrashHandler(context, Thread.getDefaultUncaughtExceptionHandler()) {
                 override fun log(record: LogRecord) {
-                    executor.shutdown()
-                    executor.awaitTermination(TIMEOUT_CRASH_PROCESSING_IN_SEC, TimeUnit.SECONDS)
+                    sendExecutor.shutdownAndAwait()
+                    flushLogs(context)
+                    writeExecutor.shutdownAndAwait()
                     if (status >= Status.CRASH_ONLY) {
                         logStrategy.printLog(record)
                     }
@@ -154,7 +156,7 @@ class FileLogProvider : ContentProvider() {
         if (values == null) {
             return null
         }
-        executor.execute {
+        writeExecutor.execute {
             logStrategy.printLog(values.toLogRecord())
         }
         return null
@@ -162,7 +164,7 @@ class FileLogProvider : ContentProvider() {
 
     override fun bulkInsert(uri: Uri, values: Array<out ContentValues>): Int {
         val records = values.map { it.toLogRecord() }
-        executor.execute {
+        writeExecutor.execute {
             logStrategy.printLog(records)
         }
         return records.size
@@ -174,7 +176,7 @@ class FileLogProvider : ContentProvider() {
         }
         when (matcher.match(uri)) {
             Path.STATUS.code -> {
-                executor.execute {
+                writeExecutor.execute {
                     val status = values.getAsString(Column.STATUS)
                     Log.i(LOG_TAG, "Update status to $status")
                     this.status = Status.valueOf(status)
@@ -187,7 +189,7 @@ class FileLogProvider : ContentProvider() {
                 val maxLogFileSize = values.getAsLong(Column.MAX_LOG_FILE_SIZE)
                 val maxLogFileBackup = values.getAsInteger(Column.MAX_LOG_FILE_BACKUP)
                 val rotation = if (maxLogFileSize != null && maxLogFileBackup != null) Rotation(maxLogFileSize, maxLogFileBackup) else null
-                executor.execute { updateRotation(rotation) }
+                writeExecutor.execute { updateRotation(rotation) }
             }
         }
         return 1
@@ -261,10 +263,21 @@ class FileLogProvider : ContentProvider() {
         private const val MAX_LOG_ITEM_SIZE_FOR_TRANSACTION: Int = 1000
         private const val MAX_LOG_MESSAGE_LENGTH: Int = 20000
         private const val PREFIX_EXTERNAL_FILES: String = "{external-path}"
-        private val executor: ExecutorService = Executors.newSingleThreadExecutor()
+        // Separate executors, because the provider can run in the same process as the sender
+        private val sendExecutor: ExecutorService = newSingleThreadExecutor()
+        private val writeExecutor: ExecutorService = newSingleThreadExecutor()
         private var contentProviderClient: ContentProviderClient? = null
         private var contentUri: Uri = Uri.EMPTY
         private var contentValues: List<ContentValues> = emptyList()
+
+        // Discards tasks after shutdown, so that logging during crash processing does not throw RejectedExecutionException
+        private fun newSingleThreadExecutor(): ExecutorService =
+                ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue(), ThreadPoolExecutor.DiscardPolicy())
+
+        private fun ExecutorService.shutdownAndAwait() {
+            shutdown()
+            awaitTermination(TIMEOUT_CRASH_PROCESSING_IN_SEC, TimeUnit.SECONDS)
+        }
 
         private fun getAuthority(context: Context): String = "${context.packageName}.provider.file_log"
         private fun getContentUri(context: Context): Uri = Uri.parse("content://${getAuthority(context)}")
@@ -288,8 +301,7 @@ class FileLogProvider : ContentProvider() {
                     Thread.setDefaultUncaughtExceptionHandler(object : CrashHandler(context, Thread.getDefaultUncaughtExceptionHandler()) {
                         override fun log(record: LogRecord) {
                             if (getStatus(context) >= Status.CRASH_ONLY) {
-                                executor.shutdown()
-                                executor.awaitTermination(TIMEOUT_CRASH_PROCESSING_IN_SEC, TimeUnit.SECONDS)
+                                sendExecutor.shutdownAndAwait()
                                 val crashLog = newContentValues(record.priority, record.tag, record.message, record.pid, record.tid, record.date)
                                 addLogs(listOf(crashLog))
                                 flushLogs(context)
@@ -312,7 +324,7 @@ class FileLogProvider : ContentProvider() {
             addLogs(message.chunked(MAX_LOG_MESSAGE_LENGTH).map {
                 newContentValues(priority, tag, it, pid, tid, date)
             })
-            executor.takeUnless { it.isShutdown }?.execute {
+            sendExecutor.execute {
                 flushLogs(context)
             }
         }
