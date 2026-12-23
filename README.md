@@ -2,6 +2,21 @@
 
 # FileLogProvider
 
+## Log directory
+
+The log files are in the `log` directory in `Context.getFilesDir()`. Set the `logFileDir` meta-data of the provider to change the directory:
+
+| `logFileDir` | Directory |
+|---|---|
+| Not set | `log` in `Context.getFilesDir()` |
+| `logs` | `logs` in `Context.getFilesDir()` |
+| `{external-path}logs` | `Context.getExternalFilesDir("logs")`, or a directory in `Context.getFilesDir()` if the external storage is not available |
+
+With `provider-directboot`, `Context.getFilesDir()` is the directory in the device-protected storage (`Context.createDeviceProtectedStorageContext()`).
+
+On Android 9 and earlier, other apps that have the storage permission can read the files in the external storage.
+
+Up to version 0.2.1, the default was `Context.getExternalFilesDir("log")`. If your app does not set `logFileDir`, the log files that already exist stay in that directory. The library does not list or delete them. Set `logFileDir` to `{external-path}log` to keep the previous directory.
 
 ## Changing the log rotation at runtime
 

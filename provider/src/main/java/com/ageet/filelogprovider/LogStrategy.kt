@@ -22,7 +22,7 @@ abstract class LogStrategy(val formatter: LogFormatter) {
                       formatter: LogFormatter,
                       maxLogFileSize: Long = DEFAULT_MAX_LOG_FILE_SIZE,
                       maxLogFileBackup: Int = DEFAULT_MAX_LOG_FILE_BACKUP,
-                      internal val logFileDir: File = getDefaultLogDir(context)!!,
+                      internal val logFileDir: File = getDefaultLogDir(context),
                       internal val logFileBaseName: String = DEFAULT_LOG_FILE_BASE_NAME,
                       internal val logFileExt: String = DEFAULT_LOG_FILE_EXT) : LogStrategy(formatter) {
 
@@ -145,7 +145,7 @@ abstract class LogStrategy(val formatter: LogFormatter) {
             internal const val DEFAULT_LOG_FILE_BASE_NAME = "application"
             internal const val DEFAULT_LOG_FILE_EXT = "log"
 
-            internal fun getDefaultLogDir(context: Context) = context.getExternalFilesDir(DEFAULT_LOG_FILE_DIR_NAME)
+            internal fun getDefaultLogDir(context: Context) = File(context.filesDir, DEFAULT_LOG_FILE_DIR_NAME)
         }
     }
 }

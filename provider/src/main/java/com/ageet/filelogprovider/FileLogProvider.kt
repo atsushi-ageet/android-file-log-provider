@@ -45,7 +45,7 @@ class FileLogProvider : ContentProvider() {
                     }
         }
         path.isNotBlank() -> getInternalFilesDir(context, path)
-        else -> LogStrategy.RollingFile.getDefaultLogDir(context)!!
+        else -> LogStrategy.RollingFile.getDefaultLogDir(context)
     }
 
     private fun createLogFormatter(context: Context, name: String): LogFormatter {
