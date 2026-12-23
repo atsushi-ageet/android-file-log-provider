@@ -37,7 +37,10 @@ android {
         resValues = false
     }
     publishing {
-        singleVariant("release")
+        singleVariant("release") {
+            withSourcesJar()
+            withJavadocJar()
+        }
     }
 }
 
@@ -86,8 +89,8 @@ afterEvaluate {
         repositories {
             maven {
                 name = "sonatype"
-                val releasesRepoUrl = "https://s01.oss.sonatype.org/service/local/staging/deploy/maven2/"
-                val snapshotsRepoUrl = "https://s01.oss.sonatype.org/content/repositories/snapshots/"
+                val releasesRepoUrl = "https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/"
+                val snapshotsRepoUrl = "https://central.sonatype.com/repository/maven-snapshots/"
                 url = uri(if (version.toString().endsWith("SNAPSHOT")) snapshotsRepoUrl else releasesRepoUrl)
                 logger.quiet("sonatype: $url")
                 credentials {
@@ -98,6 +101,7 @@ afterEvaluate {
         }
     }
     signing {
+        findProperty("signingKey")?.let { useInMemoryPgpKeys(it.toString(), findProperty("signingPassword")?.toString()) }
         sign(publishing.publications["release"])
     }
 }
