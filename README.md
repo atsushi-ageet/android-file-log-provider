@@ -48,6 +48,19 @@ On Android 9 and earlier, other apps that have the storage permission can read t
 
 Up to version 0.2.1, the default was `Context.getExternalFilesDir("log")`. If your app does not set `logFileDir`, the log files that already exist stay in that directory. The library does not list or delete them. Set `logFileDir` to `{external-path}log` to keep the previous directory.
 
+## Log file names
+
+The current log file is `<logFileBaseName>.<logFileExt>`. The backup files have a number, and 1 is the newest. Set the `logFileBackupSeparator` meta-data of the provider to change the text before the number:
+
+| `logFileBackupSeparator` | Backup files |
+|---|---|
+| Not set | `application_1.log`, `application_2.log`, ... |
+| `.` | `application.1.log`, `application.2.log`, ... |
+
+The separator must not be empty and must not contain digits or `/`. Otherwise, the provider throws an exception when it starts.
+
+If you change the separator in an app that is already released, the backup files that have the previous names stay in the directory. The library does not list or delete them.
+
 ## Changing the log rotation at runtime
 
 ```kotlin

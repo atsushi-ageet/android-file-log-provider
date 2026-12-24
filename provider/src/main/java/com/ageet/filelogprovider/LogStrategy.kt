@@ -18,13 +18,28 @@ abstract class LogStrategy(val formatter: LogFormatter) {
     }
     abstract fun printLog(header: String, formattedLog: String)
 
-    class RollingFile(context: Context,
-                      formatter: LogFormatter,
-                      maxLogFileSize: Long = DEFAULT_MAX_LOG_FILE_SIZE,
-                      maxLogFileBackup: Int = DEFAULT_MAX_LOG_FILE_BACKUP,
-                      internal val logFileDir: File = getDefaultLogDir(context),
-                      internal val logFileBaseName: String = DEFAULT_LOG_FILE_BASE_NAME,
-                      internal val logFileExt: String = DEFAULT_LOG_FILE_EXT) : LogStrategy(formatter) {
+    class RollingFile internal constructor(formatter: LogFormatter,
+                                           maxLogFileSize: Long,
+                                           maxLogFileBackup: Int,
+                                           internal val logFileDir: File,
+                                           internal val logFileBaseName: String,
+                                           internal val logFileExt: String,
+                                           internal val logFileBackupSeparator: String) : LogStrategy(formatter) {
+
+        constructor(context: Context,
+                    formatter: LogFormatter,
+                    maxLogFileSize: Long = DEFAULT_MAX_LOG_FILE_SIZE,
+                    maxLogFileBackup: Int = DEFAULT_MAX_LOG_FILE_BACKUP,
+                    logFileDir: File = getDefaultLogDir(context),
+                    logFileBaseName: String = DEFAULT_LOG_FILE_BASE_NAME,
+                    logFileExt: String = DEFAULT_LOG_FILE_EXT)
+                : this(formatter, maxLogFileSize, maxLogFileBackup, logFileDir, logFileBaseName, logFileExt, DEFAULT_LOG_FILE_BACKUP_SEPARATOR)
+
+        init {
+            require(logFileBackupSeparator.isNotEmpty() && logFileBackupSeparator.none { it.isDigit() || it == '/' }) {
+                "logFileBackupSeparator must not be empty and must not contain digits or '/': \"$logFileBackupSeparator\""
+            }
+        }
 
         internal var maxLogFileSize: Long = maxLogFileSize
             private set
@@ -32,8 +47,9 @@ abstract class LogStrategy(val formatter: LogFormatter) {
             private set
 
         private val logFile: File by lazy { getIndexedLogFile(0) }
+        private val logFileNameRegex = "${Regex.escape(logFileBaseName)}(?:${Regex.escape(logFileBackupSeparator)}(\\d+))?\\.${Regex.escape(logFileExt)}".toRegex()
         private val logFileNameList: List<String> get() = logFileDir.list { _, fileName ->
-            fileName.matches("$logFileBaseName(_\\d+)?\\.$logFileExt".toRegex())
+            fileName.matches(logFileNameRegex)
         }?.toList().orEmpty()
         override val logFileList: List<File> get() = logFileNameList.map { File(logFileDir, it) }
 
@@ -120,7 +136,7 @@ abstract class LogStrategy(val formatter: LogFormatter) {
         }
 
         private fun deleteUnnecessaryFiles() {
-            logFileNameList.mapNotNull { it.removePrefix("${logFileBaseName}_").removeSuffix(".$logFileExt").toIntOrNull() }
+            logFileNameList.mapNotNull { logFileNameRegex.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
                     .filter { it > maxLogFileBackup }
                     .map { getIndexedLogFile(it) }
                     .forEach { unnecessaryFile ->
@@ -130,7 +146,7 @@ abstract class LogStrategy(val formatter: LogFormatter) {
         }
 
         private fun getIndexedLogFile(index: Int) = if (index > 0) {
-            File(logFileDir, "${logFileBaseName}_$index.$logFileExt")
+            File(logFileDir, "$logFileBaseName$logFileBackupSeparator$index.$logFileExt")
         } else {
             File(logFileDir, "$logFileBaseName.$logFileExt")
         }
@@ -145,6 +161,7 @@ abstract class LogStrategy(val formatter: LogFormatter) {
             internal const val DEFAULT_LOG_FILE_DIR_NAME = "log"
             internal const val DEFAULT_LOG_FILE_BASE_NAME = "application"
             internal const val DEFAULT_LOG_FILE_EXT = "log"
+            internal const val DEFAULT_LOG_FILE_BACKUP_SEPARATOR = "_"
 
             internal fun getDefaultLogDir(context: Context) = File(context.filesDir, DEFAULT_LOG_FILE_DIR_NAME)
         }

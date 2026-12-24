@@ -96,18 +96,19 @@ class FileLogProvider : ContentProvider() {
         val logFileDir = getLogFileDirPath(context, metaData.getString(MetaData.LOG_FILE_DIR, ""))
         val logFileBaseName = metaData.getString(MetaData.LOG_FILE_BASE_NAME, LogStrategy.RollingFile.DEFAULT_LOG_FILE_BASE_NAME)
         val logFileExt = metaData.getString(MetaData.LOG_FILE_EXT, LogStrategy.RollingFile.DEFAULT_LOG_FILE_EXT)
+        val logFileBackupSeparator = metaData[MetaData.LOG_FILE_BACKUP_SEPARATOR]?.toString() ?: LogStrategy.RollingFile.DEFAULT_LOG_FILE_BACKUP_SEPARATOR
         val logFormatter = metaData.getString(MetaData.LOG_FORMATTER, "").takeIf { it.isNotBlank() }?.let { className ->
             createLogFormatter(context, className)
         } ?: LogFormatter.Default(context)
         status = Status.valueOf(sharedPreferences.getString(Column.STATUS, initialStatus).orEmpty())
         logStrategy = LogStrategy.RollingFile(
-                context = context,
                 formatter = logFormatter,
                 maxLogFileSize = maxLogFileSize,
                 maxLogFileBackup = maxLogFileBackup,
                 logFileDir = logFileDir,
                 logFileBaseName = logFileBaseName,
-                logFileExt = logFileExt)
+                logFileExt = logFileExt,
+                logFileBackupSeparator = logFileBackupSeparator)
         // Deletes the backup files that remain if the process died between saving and applying the rotation
         savedRotation?.let { logStrategy.setRotation(it) }
         installCrashHandlerForLoggerProcess(context)
@@ -119,6 +120,7 @@ class FileLogProvider : ContentProvider() {
                     + "maxLogFileBackup = $maxLogFileBackup, "
                     + "logFileBaseName = $logFileBaseName, "
                     + "logFileExt = $logFileExt, "
+                    + "logFileBackupSeparator = $logFileBackupSeparator, "
                     + "logFormatter = $logFormatter"
                     + ")"
         )
@@ -252,6 +254,7 @@ class FileLogProvider : ContentProvider() {
         const val LOG_FILE_DIR: String = "logFileDir"
         const val LOG_FILE_BASE_NAME: String = "logFileBaseName"
         const val LOG_FILE_EXT: String = "logFileExt"
+        const val LOG_FILE_BACKUP_SEPARATOR: String = "logFileBackupSeparator"
         const val LOG_FORMATTER: String = "logFormatter"
     }
 
