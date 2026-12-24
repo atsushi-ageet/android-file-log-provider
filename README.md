@@ -65,7 +65,7 @@ If you change the separator in an app that is already released, the backup files
 
 The app can delete the files that `FileLogProvider.loadFiles()` returns with `File.delete()`, also while the library writes logs. The library creates the current log file again at the next write. The numbers of the other backup files do not change until the next rotation.
 
-A rotation can rename the files while the app deletes them. To delete all files, delete the current log file first. Then call `loadFiles()` and delete the backup files, and repeat this until `loadFiles()` returns no backup files.
+If a rotation runs while the app deletes the files, some backup files can remain. The app can delete them in the same way.
 
 ## Changing the log rotation at runtime
 
