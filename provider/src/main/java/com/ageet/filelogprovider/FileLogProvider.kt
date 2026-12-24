@@ -44,6 +44,12 @@ class FileLogProvider : ContentProvider() {
                         getInternalFilesDir(context, path)
                     }
         }
+        path.startsWith(PREFIX_NO_BACKUP_FILES) -> {
+            val dirName = path.removePrefix(PREFIX_NO_BACKUP_FILES)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                File(context.noBackupFilesDir, dirName)
+            } else getInternalFilesDir(context, dirName)
+        }
         path.isNotBlank() -> getInternalFilesDir(context, path)
         else -> LogStrategy.RollingFile.getDefaultLogDir(context)
     }
@@ -266,6 +272,7 @@ class FileLogProvider : ContentProvider() {
         private const val MAX_LOG_ITEM_SIZE_FOR_TRANSACTION: Int = 1000
         private const val MAX_LOG_MESSAGE_LENGTH: Int = 20000
         private const val PREFIX_EXTERNAL_FILES: String = "{external-path}"
+        private const val PREFIX_NO_BACKUP_FILES: String = "{no-backup-path}"
         // Separate executors, because the provider can run in the same process as the sender
         private val sendExecutor: ExecutorService = newSingleThreadExecutor()
         private val writeExecutor: ExecutorService = newSingleThreadExecutor()
